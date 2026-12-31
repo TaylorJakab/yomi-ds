@@ -1,0 +1,7 @@
+Yomi-DS includes:
+- PP-OCRv6 text models by PaddlePaddle (Apache 2.0), as packaged by RapidOCR
+- ONNX Runtime by Microsoft (MIT)
+- Firefox Translations Japanese-English model by Mozilla (MPL 2.0) https://github.com/mozilla/translations
+- Bergamot translator (MPL 2.0) https://github.com/browsermt/bergamot-translator
+- Geist typeface by Vercel (SIL OFL 1.1)
+- IPADIC Japanese dictionary (NAIST), repacked with extra words added. Its licence is in ja/COPYING.txt

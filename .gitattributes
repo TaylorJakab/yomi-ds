@@ -1,0 +1,12 @@
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.onnx binary
+*.bin binary
+*.wasm binary
+*.spm binary
+*.dict binary
+*.ttf binary
+*.png binary
+app/src/main/assets/** -text
