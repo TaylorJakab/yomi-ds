@@ -1,0 +1,19 @@
+<!doctype html><script>
+// Loaded in its own process only while the offline translator is needed.
+const waits = {};
+const ready = (async () => {
+  const get = (n, t) => fetch(n).then(x => x[t]());
+  const code = await get('worker.js', 'text'), glue = await get('engine.js', 'text');
+  const w = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  const wasm = await get('engine.wasm', 'arrayBuffer'), model = await get('model.bin', 'arrayBuffer');
+  const lex = await get('lex.bin', 'arrayBuffer'), vocab = await get('vocab.spm', 'arrayBuffer');
+  await new Promise((ok, bad) => {
+    w.onmessage = e => e.data.type === 'ready' ? ok() : bad(new Error(e.data.error));
+    w.onerror = bad;
+    w.postMessage({ type: 'load', glue, wasm, model, lex, vocab }, [wasm, model, lex, vocab]);
+  });
+  w.onmessage = e => Yomi.done(e.data.id, e.data.out ? JSON.stringify(e.data.out) : null);
+  return w;
+})();
+function run(id, texts) { ready.then(w => w.postMessage({ id, texts })).catch(() => Yomi.done(id, null)); }
+</script>

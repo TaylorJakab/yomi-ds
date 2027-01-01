@@ -1,0 +1,39 @@
+name: Bug report
+description: Something crashed, was misread, or didn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: AYN Thor, Android 13
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Yomi-DS version
+      placeholder: "3.0.1"
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game or emulator
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Scan, Live translation, Floating dot, Other]
+  - type: textarea
+    id: shot
+    attributes:
+      label: Screenshot
+      description: For misread text or a wrong reading, add a picture of the game's text.
