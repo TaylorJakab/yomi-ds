@@ -137,7 +137,7 @@ final class Face {
 
     // ---- live view ----
 
-    private boolean held, tapped, asking;
+    private boolean held, tapped;
     private long retry;
     private String liveNote;
 
@@ -148,7 +148,11 @@ final class Face {
         job++;
         clear();
         host.act("drop");
-        held = tapped = asking = false;
+        held = tapped = false;
+        pending.clear();
+        asks = 0;
+        hotTop = 0;
+        hotBottom = 1;
         retry = 0;
         liveNote = "Starting";
         photoW = 0;
@@ -182,42 +186,65 @@ final class Face {
         host.redraw();
     }
 
-    /** Text found in the latest live picture. */
-    void liveFound(List<Sentence> fresh, long time) {
+    private final java.util.Set<String> pending = new java.util.HashSet<>();
+    private int asks;
+    /** rows, as fractions, where text appeared most recently */
+    private float hotTop, hotBottom = 1;
+
+    /** The strip worth watching closely, or null when text is spread over the whole picture. */
+    float[] hot() { return hotBottom - hotTop > .5f ? null : new float[]{hotTop, hotBottom}; }
+
+    /** Text found in the latest live picture. strip: the rows that were read, or null for all of it. */
+    void liveFound(List<Sentence> fresh, float[] strip, long time) {
         if (state != LIVE) return;
         if ("Starting".equals(liveNote)) liveNote = null;
-        List<Sentence> next = new ArrayList<>(), todo = new ArrayList<>();
+        List<Sentence> next = new ArrayList<>();
+        float top = 1, bottom = 0;
         for (Sentence f : fresh) {
             Sentence keep = f;
             f.seen = 1;
+            float mid = f.y + f.h / 2;
+            boolean read = strip == null || mid >= strip[0] && mid < strip[1];
             for (Sentence o : text) {
-                if (o.v != f.v || Math.abs(o.x + o.w / 2 - f.x - f.w / 2) > .03f || Math.abs(o.y + o.h / 2 - f.y - f.h / 2) > .03f || !Sentence.same(o.t, f.t)) continue;
+                if (o.v != f.v || Math.abs(o.x + o.w / 2 - f.x - f.w / 2) > .03f || Math.abs(o.y + o.h / 2 - mid) > .03f || !Sentence.same(o.t, f.t)) continue;
                 // Holding on to the first position stops the English from trembling.
                 if (Math.abs(o.x - f.x) < .008f && Math.abs(o.y - f.y) < .008f) keep = o; else f.en = o.en;
-                keep.seen = o.seen + 1;
-                keep.gone = false;
+                keep.seen = o.seen + (read ? 1 : 0);
+                // Outside the strip nothing was checked, so what had left is still gone.
+                keep.gone = !read && o.gone;
                 break;
+            }
+            if (keep.seen == 1 && read && f.t.length() > 3) {
+                top = Math.min(top, f.y - f.size * 2);
+                bottom = Math.max(bottom, f.y + f.h + f.size * 2.4f);
             }
             next.add(keep);
             if (keep.en == null) keep.en = Words.lookup(keep.t);
             if (keep.en == null) keep.en = cache.get(keep.t);
-            // Dialogue often types itself out, so wait until a sentence has ended or stopped growing.
-            if (keep.en == null && (keep.seen > 1 || "。！？!?」』".indexOf(keep.t.charAt(keep.t.length() - 1)) >= 0)) todo.add(keep);
         }
+        if (bottom > top) { hotTop = Math.max(0, top); hotBottom = Math.min(1, bottom); }
         text = next;
         patches = null;
-        if (!todo.isEmpty() && !asking && time >= retry) askLive(todo, time);
+        liveAsk(time);
         host.redraw();
     }
 
-    private void askLive(List<Sentence> todo, final long time) {
+    /** Translates whatever is ready. Dialogue often types itself out, so a sentence must have ended or stopped growing. */
+    void liveAsk(final long time) {
+        if (state != LIVE || asks >= 3 || time < retry) return;
         final List<String> q = new ArrayList<>();
-        for (Sentence s : todo) q.add(s.t);
-        asking = true;
+        for (Sentence s : text) {
+            if (s.en != null || s.gone || pending.contains(s.t) || q.contains(s.t)) continue;
+            if (s.steady || s.seen > 1 || "。！？!?」』".indexOf(s.t.charAt(s.t.length() - 1)) >= 0) q.add(s.t);
+        }
+        if (q.isEmpty()) return;
+        pending.addAll(q);
+        asks++;
         final int id = job;
         host.translate(q, false, (en, err) -> {
             if (id != job) return;
-            asking = false;
+            asks--;
+            pending.removeAll(q);
             if (en == null) {
                 // Leave the server and the game alone for a while before trying again.
                 retry = time + 8000;
@@ -245,7 +272,6 @@ final class Face {
         state = PHOTO;
         held = true;
         tapped = tap;
-        asking = false;
         shown = this.now;
         text = now;
         patches = null;

@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: Yomi-DS version
-      placeholder: "3.0.1"
+      placeholder: "3.1"
     validations:
       required: true
   - type: input

@@ -32,6 +32,7 @@ final class Online {
     private static String call(String q) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(
                 "https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=en&dt=t").openConnection();
+        boolean done = false;
         try {
             c.setConnectTimeout(2500);
             c.setReadTimeout(4500);
@@ -41,14 +42,34 @@ final class Online {
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
             c.getOutputStream().write(("q=" + URLEncoder.encode(q, "UTF-8")).getBytes("UTF-8"));
             if (c.getResponseCode() != 200) throw new Exception("http");
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            InputStream in = c.getInputStream();
-            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
-            return parse(b.toString("UTF-8"));
+            // Read to the end without disconnecting, so the next request reuses this connection.
+            String body = text(c.getInputStream());
+            done = true;
+            return parse(body);
         } finally {
-            c.disconnect();
+            if (!done) c.disconnect();
         }
+    }
+
+    private static String text(InputStream in) throws Exception {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+        in.close();
+        return b.toString("UTF-8");
+    }
+
+    /** Opens the connection ahead of time, so the first live sentence doesn't wait for it. Sends no text. */
+    static void warm() {
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL("https://translate.googleapis.com/generate_204").openConnection();
+                c.setConnectTimeout(2500);
+                c.setReadTimeout(2500);
+                InputStream in = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream();
+                if (in != null) text(in);
+            } catch (Exception ignored) { }
+        }).start();
     }
 
     /** [[["English","Japanese",...],...],...] */

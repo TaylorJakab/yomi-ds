@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1 - 2026-12-31
+
+- Live translation is much faster: it watches the strip where text appears, notices as soon as dialogue stops typing, and keeps one connection open.
+- Live translation uses more of the processor while it is open. Nothing changes when it is off.
+
 ## 3.0.1 - 2026-12-31
 
 - Furigana drawn by the game itself is no longer read as separate text.

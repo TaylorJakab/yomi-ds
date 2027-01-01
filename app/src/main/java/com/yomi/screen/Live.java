@@ -19,8 +19,9 @@ import java.util.List;
  * live translation is off. All calls are on the main thread.
  */
 final class Live implements SurfaceHolder.Callback {
-    private static final int TW = 160, TH = 90;
-    private static final long TICK = 220, REST = 700;
+    private static final int TW = Look.W, TH = Look.H;
+    /** how often to glance, the shortest pause between readings, and how often to read the whole picture */
+    private static final long TICK = 100, REST = 120, WHOLE = 1600, STILLS = 700, CALM = 170;
 
     private final Ui ui;
     private final Display target;
@@ -36,7 +37,10 @@ final class Live implements SurfaceHolder.Callback {
     private Bitmap next, done, thumb;
     private final int[] px = new int[TW * TH];
     private int[] ref, refNext;
-    private long started, readAt;
+    private long refAt;
+    private long started, readAt, shotAt, wholeAt;
+    /** rows being read now, or null for the whole picture */
+    private float[] strip;
     private boolean settled;
 
     Live(Ui ui, Display target, boolean mirror) {
@@ -52,6 +56,7 @@ final class Live implements SurfaceHolder.Callback {
         reader = new Call(ReadService.class, 20000);
         started = SystemClock.uptimeMillis();
         ui.face.liveSize(w, h);
+        if (ui.face.online) Online.warm();
         if (mirror) {
             thumb = Bitmap.createBitmap(TW, TH, Bitmap.Config.ARGB_8888);
             view = new SurfaceView(ui.getContext());
@@ -125,35 +130,34 @@ final class Live implements SurfaceHolder.Callback {
         } catch (IllegalArgumentException e) { copying = false; again(TICK); }
     }
 
-    /** Four times a second: hide English whose text has left, and read again if anything changed. */
+    /** Many times a second: hide English whose text has left, translate what has settled, read again if anything changed. */
     private void look(long now) {
         for (int i = 0; i < px.length; i++) px[i] = Sentence.luma(px[i]);
         boolean waiting = false;
-        if (ref != null) for (Sentence s : ui.face.text) {
-            if (s.en == null) waiting = true;
-            if (!s.gone && changed(s)) ui.face.liveGone(s);
+        if (ref != null) {
+            for (Sentence s : ui.face.text) if (!s.gone && Look.left(px, ref, s)) ui.face.liveGone(s);
+            if (calm(now)) ui.face.liveAsk(now);
+            for (Sentence s : ui.face.text) waiting |= s.en == null && !s.steady && !s.gone;
         }
         if (reading) return;
-        long took = readAt - started;
-        // Resting at least as long as reading took keeps most of the processor free for the game.
-        if (ref != null && now - readAt < Math.max(REST, took)) return;
-        if (ref != null && settled && !waiting && !moved()) return;
-        settled = !(ref == null || moved());
+        // Pausing for half as long as reading took leaves the game a good share of the processor.
+        if (ref != null && now - readAt < Math.max(REST, (readAt - started) / 2)) return;
+        boolean moved = ref == null || Look.moved(px, ref);
+        if (!moved && settled && !waiting) return;
+        settled = !moved;
+        strip = ref == null || now - wholeAt > WHOLE || ui.face.text.isEmpty() ? null : ui.face.hot();
+        if (strip == null) wholeAt = now;
         refNext = px.clone();
+        shotAt = now;
         full(now);
     }
 
-    private boolean moved() {
-        int n = 0;
-        for (int i = 0; i < px.length; i++) if (Math.abs(px[i] - ref[i]) > 14 && ++n > 5) return true;
-        return false;
-    }
-
-    private boolean changed(Sentence s) {
-        int x0 = Math.max(0, (int) (s.x * TW)), x1 = Math.min(TW - 1, (int) ((s.x + s.w) * TW)), y0 = Math.max(0, (int) (s.y * TH)), y1 = Math.min(TH - 1, (int) ((s.y + s.h) * TH));
-        int sum = 0, n = 0;
-        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++, n++) sum += Math.abs(px[y * TW + x] - ref[y * TW + x]);
-        return n > 0 && sum / (float) n > 20;
+    /** Marks sentences that haven't grown since their picture was taken. Returns whether any are new. */
+    private boolean calm(long now) {
+        if (view == null || now - refAt < CALM) return false;
+        boolean any = false;
+        for (Sentence s : ui.face.text) if (s.en == null && !s.steady && !s.gone && Look.steady(px, ref, s)) { s.steady = true; any = true; }
+        return any;
     }
 
     private void full(long now) {
@@ -191,6 +195,10 @@ final class Live implements SurfaceHolder.Callback {
             q.putInt("w", b.getWidth());
             q.putInt("h", b.getHeight());
             q.putBoolean("live", true);
+            if (strip != null) {
+                q.putInt("top", (int) (strip[0] * b.getHeight()));
+                q.putInt("bottom", (int) (strip[1] * b.getHeight()));
+            }
             q.putParcelable("px", mem);
             reader.send(q, this::read);
         } catch (Exception e) {
@@ -210,10 +218,17 @@ final class Live implements SurfaceHolder.Callback {
             Bitmap old = done;
             done = next;
             next = view != null ? old : null;
-            ref = refNext;
+            if (ref != null && strip != null) {
+                // Rows that weren't read keep their older reference, so a change there is still noticed.
+                int a = (int) (strip[0] * TH) * TW, z = Math.min(TH, (int) Math.ceil(strip[1] * TH)) * TW;
+                System.arraycopy(refNext, a, ref, a, z - a);
+            } else ref = refNext;
+            refAt = shotAt;
             if (view == null) { if (old != null) old.recycle(); ui.liveStill(still()); }
-            ui.face.liveFound(s, readAt);
+            ui.face.liveFound(s, strip, readAt);
+            // The glances taken while reading may already show that the text has settled.
+            if (view != null && calm(readAt)) ui.face.liveAsk(readAt);
         } catch (Exception e) { ui.face.liveFailed("error"); return; }
-        again(view != null ? 30 : Math.max(REST, readAt - started));
+        again(view != null ? 20 : Math.max(STILLS, readAt - started));
     }
 }

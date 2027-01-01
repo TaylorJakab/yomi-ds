@@ -102,7 +102,7 @@ python3 tools/dict.py path/to/mecab/mecab-ipadic app/src/main/assets/ja/words.di
 | `ReadService.java` | Text reading, in its own short-lived process |
 | `Ocr.java`, `Blocks.java` | Text detection, recognition and grouping |
 | `Dict.java`, `Words.java` | Word splitting, furigana and game vocabulary |
-| `Live.java` | Live translation, created only while it is open |
+| `Live.java`, `Look.java` | Live translation, created only while it is open |
 | `Online.java`, `LocalService.java` | Online and offline translation |
 
 ## Contributing

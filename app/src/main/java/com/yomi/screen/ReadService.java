@@ -60,12 +60,11 @@ public class ReadService extends Service {
             boolean stay = in.getBoolean("live");
             Ocr ocr = live;
             if (ocr == null) {
-                if (stay) Process.setThreadPriority(5);
                 ocr = new Ocr(new OrtNet(map("ocr/det.onnx"), map("ocr/rec.onnx"), stay), chars());
                 if (stay) { ocr.remember(); live = ocr; }
                 dict = new Dict(map("ja/words.dict"));
             }
-            List<Ocr.Line> lines = ocr.run(px, w, h);
+            List<Ocr.Line> lines = ocr.run(px, w, h, in.getInt("top", 0), in.getInt("bottom", h));
             out.putByteArray("text", Sentence.pack(Sentence.from(Blocks.group(lines), px, w, h, dict)));
         } catch (OutOfMemoryError e) {
             out.putString("error", "memory");

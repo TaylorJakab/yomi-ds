@@ -70,8 +70,22 @@ public final class Ocr {
         return null;
     }
 
-    public List<Line> run(int[] px, int w, int h) throws Exception {
-        List<Line> lines = detect(px, w, h);
+    public List<Line> run(int[] px, int w, int h) throws Exception { return run(px, w, h, 0, h); }
+
+    /** Live view: looks again only between two rows, and keeps what was found elsewhere last time. */
+    public List<Line> run(int[] px, int w, int h, int top, int bottom) throws Exception {
+        if (top > 0 || bottom < h) {
+            // Use the whole picture's grid, so letters keep the exact shape and position they have there.
+            float s = Math.min(1f, MAX_SIDE / (float) Math.max(w, h)), cell = h / (float) Math.max(1, Math.round(h * s / 32f));
+            top = Math.round((int) (top / cell) * cell);
+            bottom = Math.min(h, Math.round((int) Math.ceil(bottom / cell) * cell));
+        }
+        List<Line> lines = detect(px, w, h, top, bottom);
+        if (last != null && (top > 0 || bottom < h)) {
+            // Text cut by the edge of the strip means the strip is in the wrong place now.
+            for (Line l : lines) if (top > 0 && l.y0 <= top + 2 || bottom < h && l.y1 >= bottom - 2) return run(px, w, h, 0, h);
+            for (Line l : last) if ((l.y0 + l.y1) / 2 < top || (l.y0 + l.y1) / 2 >= bottom) lines.add(l);
+        }
         recognize(px, w, h, lines);
         List<Line> out = new ArrayList<>();
         for (Line l : lines) if (l.conf >= 0.6f && !l.text.trim().isEmpty()) out.add(l);
@@ -80,18 +94,18 @@ public final class Ocr {
 
     // ---- detection ----
 
-    private List<Line> detect(int[] px, int w, int h) throws Exception {
+    private List<Line> detect(int[] px, int w, int h, int top, int bottom) throws Exception {
         float s = Math.min(1f, MAX_SIDE / (float) Math.max(w, h));
-        int dw = Math.max(32, Math.round(w * s / 32f) * 32), dh = Math.max(32, Math.round(h * s / 32f) * 32);
+        int dw = Math.max(32, Math.round(w * s / 32f) * 32), dh = Math.max(32, Math.round((bottom - top) * s / 32f) * 32);
         FloatBuffer in = floats(3 * dw * dh);
-        sample(px, w, h, 0, 0, w, h, false, in, dw, dh, dw);
+        sample(px, w, h, 0, top, w, bottom, false, in, dw, dh, dw);
         float[] map = net.detect(in, dh, dw);
         in = null;
 
         boolean[] on = new boolean[dw * dh];
         for (int i = 0; i < on.length; i++) on[i] = map[i] > 0.3f;
         int[] stack = new int[dw * dh];
-        float kx = w / (float) dw, ky = h / (float) dh;
+        float kx = w / (float) dw, ky = (bottom - top) / (float) dh;
         List<Line> res = new ArrayList<>();
         for (int start = 0; start < on.length; start++) {
             if (!on[start]) continue;
@@ -120,9 +134,9 @@ public final class Ocr {
             float grow = bw * bh * 1.6f / (2 * (bw + bh));
             Line l = new Line();
             l.x0 = Math.max(0, (x0 - grow) * kx);
-            l.y0 = Math.max(0, (y0 - grow) * ky);
+            l.y0 = Math.max(top, top + (y0 - grow) * ky);
             l.x1 = Math.min(w, (x1 + 1 + grow) * kx);
-            l.y1 = Math.min(h, (y1 + 1 + grow) * ky);
+            l.y1 = Math.min(bottom, top + (y1 + 1 + grow) * ky);
             l.vertical = l.h() >= l.w() * 1.7f;
             if (l.w() >= 6 && l.h() >= 6) res.add(l);
         }
@@ -137,6 +151,7 @@ public final class Ocr {
         float[][] prob = new float[1][];
         for (Line l : lines) {
             if (last != null) {
+                if (l.look != null && last.contains(l)) continue;
                 l.look = look(px, w, l);
                 Line o = same(l);
                 if (o != null) { l.text = o.text; l.at = o.at; l.conf = o.conf; continue; }

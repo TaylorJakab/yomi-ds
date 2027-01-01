@@ -16,12 +16,12 @@ final class OrtNet implements Ocr.Net {
     private final boolean live;
     private OrtSession rec, kept;
 
-    /** live: keep both models open between pictures, and leave most of the processor to the game */
+    /** live: keep both models open between pictures, and leave part of the processor to the game */
     OrtNet(ByteBuffer d, ByteBuffer r, boolean live) { detModel = d; recModel = r; this.live = live; }
 
     private OrtSession open(ByteBuffer model) throws Exception {
         OrtSession.SessionOptions o = new OrtSession.SessionOptions();
-        o.setIntraOpNumThreads(live ? 2 : 4);
+        o.setIntraOpNumThreads(live ? 3 : 4);
         o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
         // The arena keeps every peak allocation forever. Without it memory is returned after each step.
         o.setCPUArenaAllocator(false);

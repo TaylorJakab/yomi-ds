@@ -14,6 +14,8 @@ final class Sentence {
     int bg;
     /** live view: how many scans in a row it was seen, and whether it has since left the screen */
     int seen;
+    /** live view: it has stopped changing, so it is worth translating */
+    boolean steady;
     boolean gone;
     float x, y, w, h, size;
     /** character centres; NaN for characters that were added, such as line breaks */
